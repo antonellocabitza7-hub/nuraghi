@@ -1,0 +1,5 @@
+// Suoni fatti dal telefono, nessun file da scaricare.
+let ctx=null,muto=false;export const setMuto=m=>muto=m;
+export function sblocca(){try{ctx??=new(window.AudioContext||window.webkitAudioContext)();if(ctx.state!=='running')ctx.resume()}catch{}}
+function nota(f,t,d,tipo='triangle',v=.15){if(muto||ctx?.state!=='running')return;const o=ctx.createOscillator(),g=ctx.createGain(),q=ctx.currentTime+t;o.type=tipo;o.frequency.value=f;g.gain.setValueAtTime(0,q);g.gain.linearRampToValueAtTime(v,q+.01);g.gain.exponentialRampToValueAtTime(.001,q+d);o.connect(g).connect(ctx.destination);o.start(q);o.stop(q+d+.02)}
+export const fx={tocco:()=>nota(420,0,.07),dadi:()=>{for(let i=0;i<6;i++)nota(170+Math.random()*140,i*.055,.05,'square',.05)},preso:()=>[392,523,659].forEach((f,i)=>nota(f,.38+i*.08,.2)),perso:()=>[294,233].forEach((f,i)=>nota(f,.38+i*.13,.26,'sawtooth',.06)),turno:()=>[587,880].forEach((f,i)=>nota(f,i*.12,.24)),dono:()=>[740,988,1175].forEach((f,i)=>nota(f,i*.06,.16)),vince:()=>[392,523,659,784,659,784].forEach((f,i)=>nota(f,i*.14,.32)),perde:()=>[392,349,294].forEach((f,i)=>nota(f,i*.2,.35))};
