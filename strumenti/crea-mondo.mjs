@@ -1,0 +1,58 @@
+// Mappa del mondo: coste e stati veri (Natural Earth, pubblico dominio), territori e zone scelti per questo gioco.
+// La proiezione è inventata: allarga l'Europa e stringe l'Atlantico, così i territori si toccano bene col dito.
+import fs from 'node:fs';import {createRequire} from 'node:module';import {feature} from 'topojson-client';import pc from 'polygon-clipping';
+const topo=JSON.parse(fs.readFileSync(createRequire(import.meta.url).resolve('world-atlas/countries-50m.json')));
+const ZONE=[['Nord America',4],['America Latina',3],['Europa',6],['Africa',5],['Vicino Oriente',3],['Russia e steppe',5],['Asia dei monsoni',5],['Oceania',2]];
+// nome, zona, stati interi
+const T=[['Grande Nord',0,''],['Québec',0,''],['Groenlandia',0,'Greenland'],['Rocciose',0,''],['Pianure',0,''],['Costa Atlantica',0,''],
+['Mesoamerica',1,'Mexico,Guatemala,Belize,Honduras,El Salvador,Nicaragua,Costa Rica,Panama,Cuba,Haiti,Dominican Rep.,Jamaica,Puerto Rico'],['Ande',1,'Colombia,Venezuela,Ecuador,Peru,Bolivia'],['Amazzonia',1,'Guyana,Suriname'],['Costa brasiliana',1,''],['Pampa',1,'Argentina,Chile,Uruguay,Paraguay'],
+['Isole Britanniche',2,'United Kingdom,Ireland'],['Scandinavia',2,'Norway,Sweden,Finland,Denmark,Åland'],['Iberia',2,'Spain,Portugal'],['Francia',2,'France,Belgium,Netherlands,Luxembourg'],['Europa centrale',2,'Germany,Poland,Czechia,Austria,Switzerland,Slovakia,Hungary,Liechtenstein'],['Italia',2,'Italy,San Marino,Vatican'],['Balcani',2,'Slovenia,Croatia,Bosnia and Herz.,Serbia,Montenegro,Kosovo,Albania,Macedonia,Greece,Bulgaria,Romania'],['Dnepr',2,'Ukraine,Belarus,Moldova,Lithuania,Latvia,Estonia'],
+['Maghreb',3,'Morocco,Algeria,Tunisia,W. Sahara'],['Nilo',3,'Libya,Egypt,Sudan'],['Sahel',3,'Mauritania,Mali,Niger,Chad,Burkina Faso,Senegal,Gambia,Guinea-Bissau'],['Guinea',3,"Guinea,Sierra Leone,Liberia,Côte d'Ivoire,Ghana,Togo,Benin,Nigeria,Cameroon"],['Congo',3,'Dem. Rep. Congo,Congo,Gabon,Eq. Guinea,Central African Rep.,Angola,Zambia'],['Corno d’Africa',3,'Ethiopia,Eritrea,Djibouti,Somalia,Somaliland,Kenya,Uganda,S. Sudan,Tanzania,Rwanda,Burundi'],['Kalahari',3,'South Africa,Namibia,Botswana,Zimbabwe,Mozambique,Malawi,Lesotho,eSwatini,Madagascar'],
+['Anatolia',4,'Turkey,Cyprus,N. Cyprus,Georgia,Armenia,Azerbaijan'],['Mesopotamia',4,'Syria,Iraq,Lebanon,Israel,Palestine,Jordan,Kuwait'],['Arabia',4,'Saudi Arabia,Yemen,Oman,United Arab Emirates,Qatar'],['Persia',4,'Iran,Afghanistan,Pakistan'],
+['Volga',5,''],['Urali',5,''],['Siberia',5,''],['Lena',5,''],['Steppe',5,'Kazakhstan,Uzbekistan,Turkmenistan,Kyrgyzstan,Tajikistan'],['Mongolia',5,'Mongolia'],
+['India',6,'India,Nepal,Bhutan,Bangladesh,Sri Lanka,Siachen Glacier'],['Tibet',6,''],['Cina del Nord',6,''],['Cina del Sud',6,'Taiwan'],['Giappone',6,'Japan,South Korea,North Korea'],['Indocina',6,'Myanmar,Thailand,Laos,Vietnam,Cambodia'],
+['Sonda',7,'Indonesia,Malaysia,Brunei,Timor-Leste,Philippines'],['Nuova Guinea',7,'Papua New Guinea'],['Australia Ovest',7,''],['Australia Est',7,'New Zealand']];
+const id=n=>{const i=T.findIndex(t=>t[0]===n);if(i<0)throw Error(n);return i};
+const SEMI={Canada:[['Grande Nord',-118,62],['Québec',-76,52]],'United States of America':[['Rocciose',-114,41],['Pianure',-98,40],['Costa Atlantica',-81,37]],Russia:[['Volga',42,56],['Urali',66,61],['Siberia',96,62],['Lena',132,63]],Brazil:[['Amazzonia',-61,-6],['Costa brasiliana',-43,-13]],China:[['Tibet',87,36],['Cina del Nord',114,41],['Cina del Sud',110,26]],Australia:[['Australia Ovest',122,-25],['Australia Est',144,-25]]};
+const MARE=[['Mesoamerica','Ande'],['Groenlandia','Québec'],['Groenlandia','Isole Britanniche'],['Isole Britanniche','Francia'],['Isole Britanniche','Scandinavia'],['Iberia','Maghreb'],['Italia','Maghreb'],['Balcani','Nilo'],['Costa brasiliana','Guinea'],['Corno d’Africa','Arabia'],['Indocina','Sonda'],['Sonda','Nuova Guinea'],['Sonda','Australia Ovest'],['Nuova Guinea','Australia Est'],['Giappone','Lena'],['Grande Nord','Lena'],['Scandinavia','Europa centrale'],['Balcani','Anatolia']];
+const NOMARE=['Tibet','Mongolia','Steppe'];
+/* proiezione */
+const somma=(L,v)=>{let s=0;for(const[a,b,d]of L){if(v<=a)break;s+=(Math.min(v,b)-a)*d}return s};
+const LON=[[-170,-130,.55],[-130,-50,1],[-50,-34,.9],[-34,-13,.3],[-13,42,2],[42,60,1.35],[60,145,1],[145,192,.62]],LA=[[-56,-35,1],[-35,35,1.15],[35,62,1.45],[62,72,.75],[72,84,.32]],LE=[[-56,-35,1],[-35,35,1.15],[35,60,2.15],[60,72,.75],[72,84,.32]];
+const UX=3.35,UY=4.5,liscia=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t)},peso=l=>liscia((l+45)/30)*(1-liscia((l-45)/40));
+const X=l=>somma(LON,l)*UX+14,Yb=(l,f)=>{const w=peso(l);return((1-w)*somma(LA,f)+w*somma(LE,f))*UY},ALTO=Math.max(...Array.from({length:60},(_,i)=>Yb(-12+i,71)))+16,px=([l,f])=>[X(l),ALTO-Yb(l,f)];
+const W=Math.round(X(190.5))+10,H=Math.round(ALTO+16);
+/* archi: decodifica, proietta e semplifica (una volta sola per arco, così i confini combaciano) */
+const semp=(r,e)=>{const d=(p,a,b)=>{const x=b[0]-a[0],y=b[1]-a[1],l=x*x+y*y,t=l?Math.max(0,Math.min(1,((p[0]-a[0])*x+(p[1]-a[1])*y)/l)):0;return Math.hypot(p[0]-a[0]-t*x,p[1]-a[1]-t*y)},f=(i,j)=>{let m=0,k=-1;for(let q=i+1;q<j;q++){const z=d(r[q],r[i],r[j]);if(z>m){m=z;k=q}}return m>e?[...f(i,k),...f(k,j).slice(1)]:[r[i],r[j]]};if(r.length<3)return r;const h=r.length>>1;return[...f(0,h),...f(h,r.length-1).slice(1)]};
+const{scale:sc,translate:tr}=topo.transform,arr=p=>p.map(v=>+v.toFixed(2));
+const veri=topo.arcs.map(a=>{let x=0,y=0;return a.map(([dx,dy])=>{const l=(x+=dx)*sc[0]+tr[0],f=(y+=dy)*sc[1]+tr[1];return[l<-168.7&&f>64?l+360:l,f]})});
+const T1={...topo,transform:undefined,arcs:veri},T2={...topo,transform:undefined,arcs:veri.map(a=>semp(a.map(p=>arr(px(p))),1))};
+const F1=feature(T1,topo.objects.countries).features,F2=feature(T2,topo.objects.countries).features,poli=f=>f.geometry?.type==='MultiPolygon'?f.geometry.coordinates:f.geometry?[f.geometry.coordinates]:[];
+const area=r=>{let s=0;for(let i=0;i<r.length;i++){const a=r[i],b=r[(i+1)%r.length];s+=a[0]*b[1]-b[0]*a[1]}return Math.abs(s/2)},centro=r=>[r.reduce((a,p)=>a+p[0],0)/r.length,r.reduce((a,p)=>a+p[1],0)/r.length];
+const onda=([x,y])=>arr([x+5*Math.sin(y/17+x/41)+2.5*Math.sin(y/6.3+1.7),y+5*Math.sin(x/19-y/37+2)+2.5*Math.sin(x/7.1)]);
+const celle=S=>{const s=S.map(q=>px([q[1],q[2]]));return s.map((a,i)=>{let P=[[-200,-200],[W+200,-200],[W+200,H+200],[-200,H+200]];s.forEach((b,j)=>{if(i===j)return;const f=p=>(p[0]-(a[0]+b[0])/2)*(b[0]-a[0])+(p[1]-(a[1]+b[1])/2)*(b[1]-a[1]),N=[];P.forEach((u,k)=>{const v=P[(k+1)%P.length],fu=f(u),fv=f(v);if(fu<=0)N.push(u);if(fu<0!==fv<0){const t=fu/(fu-fv);N.push([u[0]+t*(v[0]-u[0]),u[1]+t*(v[1]-u[1])])}});P=N});
+ return[P.flatMap((u,k)=>{const v=P[(k+1)%P.length],capo=u[0]<v[0]||(u[0]===v[0]&&u[1]<v[1]),[a,b]=capo?[u,v]:[v,u],n=Math.max(1,Math.round(Math.hypot(b[0]-a[0],b[1]-a[1])/6)),L=Array.from({length:n+1},(_,q)=>onda([a[0]+(b[0]-a[0])*q/n,a[1]+(b[1]-a[1])*q/n]));return(capo?L:L.reverse()).slice(0,-1)})]})};
+const pezzi=T.map(()=>[]),usati=new Set();
+F2.forEach((f,i)=>{const n=f.properties.name,PV=poli(F1[i]),PP=poli(f),t=T.findIndex(t=>t[2].split(',').includes(n)),S=SEMI[n],C=S&&celle(S);if(t<0&&!S)return;usati.add(n);
+ PP.forEach((p,k)=>{const[lo,la]=centro(PV[k][0]);if(area(p[0])<22||(n!=='Russia'&&Math.abs(lo)>172)||la>79&&n!=='Greenland')return;
+  if(n==='France'&&lo<-20){if(la<8)pezzi[id('Amazzonia')].push(p);return}if(n==='United States of America'&&lo<-130){if(la>50)pezzi[0].push(p);return}if(n==='Russia'&&lo<24){pezzi[id('Dnepr')].push(p);return}if(n==='Norway'&&la>74||n==='Ecuador'&&lo<-85||n==='Chile'&&lo<-90)return;
+  if(n==='Indonesia'&&lo>130.5&&area(p[0])>400){pezzi[id('Nuova Guinea')].push(p);return}
+  if(!S)pezzi[t].push(p);else C.forEach((c,q)=>{for(const r of pc.intersection([p],[c]))pezzi[id(S[q][0])].push(r)})})});
+T.flatMap(t=>t[2].split(',')).filter(n=>n&&!usati.has(n)).forEach(n=>console.log('stato non trovato:',n));
+const forme=pezzi.map(P=>pc.union(...P.map(p=>[p])).map(p=>p.filter((r,i)=>!i||area(r)>30)).filter(p=>area(p[0])>18));
+/* griglia: vicini, mare, punto della pedina */
+const dentro=(p,r)=>{let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if(a[1]>p[1]!==b[1]>p[1]&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])c=!c}return c};
+const PA=2,nx=Math.ceil(W/PA),ny=Math.ceil(H/PA),G=new Int16Array(nx*ny).fill(-1);
+forme.forEach((F,t)=>F.forEach(p=>{const xs=p[0].map(a=>a[0]),ys=p[0].map(a=>a[1]);for(let y=Math.max(0,Math.floor(Math.min(...ys)/PA));y<=Math.min(ny-1,Math.max(...ys)/PA);y++)for(let x=Math.max(0,Math.floor(Math.min(...xs)/PA));x<=Math.min(nx-1,Math.max(...xs)/PA);x++){const q=[x*PA+1,y*PA+1];if(dentro(q,p[0])&&!p.slice(1).some(r=>dentro(q,r)))G[y*nx+x]=t}}));
+const cont={};for(let y=0;y<ny-1;y++)for(let x=0;x<nx-1;x++){const a=G[y*nx+x];if(a<0)continue;for(const b of[G[y*nx+x+1],G[(y+1)*nx+x]])if(b>=0&&b!==a){const k=Math.min(a,b)+'-'+Math.max(a,b);cont[k]=(cont[k]||0)+1}}
+const vic=T.map(()=>new Set());for(const[k,n]of Object.entries(cont)){const[a,b]=k.split('-').map(Number);if(n>=3){vic[a].add(b);vic[b].add(a)}else console.log('contatto minimo ignorato',T[a][0],T[b][0],n)}
+const ponti=[];for(const[a,b]of MARE.map(m=>m.map(id))){if(vic[a].has(b)){continue}vic[a].add(b);vic[b].add(a);ponti.push([a,b])}
+const centri=forme.map(F=>{let m=-1,c;const grande=F.reduce((a,b)=>area(a[0])>area(b[0])?a:b),R=[...grande],xs=grande[0].map(a=>a[0]),ys=grande[0].map(a=>a[1]),fit=R.flatMap(r=>r.flatMap((a,i)=>{const b=r[(i+1)%r.length],n=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/5)||1;return Array.from({length:n},(_,q)=>[a[0]+(b[0]-a[0])*q/n,a[1]+(b[1]-a[1])*q/n])}));
+ for(let x=Math.min(...xs);x<Math.max(...xs);x+=3)for(let y=Math.min(...ys);y<Math.max(...ys);y+=3){if(!dentro([x,y],grande[0])||grande.slice(1).some(r=>dentro([x,y],r)))continue;let d=1e9;for(const q of fit)d=Math.min(d,Math.hypot(q[0]-x,q[1]-y));if(d>m){m=d;c=[x,y]}}return{c,m}});
+const via=r=>'M'+r.slice(0,-1).map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join('L')+'Z',dF=F=>F.map(p=>p.map(via).join('')).join('');
+const terra=pc.union(...forme),zone=ZONE.map((_,z)=>pc.union(...forme.filter((_,i)=>T[i][1]===z)));
+const terr=T.map((t,i)=>({n:t[0],z:t[1],x:Math.round(centri[i].c[0]),y:Math.round(centri[i].c[1]),r:Math.round(centri[i].m),mare:!NOMARE.includes(t[0]),v:[...vic[i]].sort((a,b)=>a-b),d:dF(forme[i])}));
+fs.writeFileSync('docs/js/mappa-mondo.js','// Generato da strumenti/crea-mondo.mjs: non modificare a mano.\nexport const L='+W+',A='+H+';\nexport const ZONE='+JSON.stringify(ZONE.map(([n,b])=>({n,b})))+';\nexport const PONTI='+JSON.stringify(ponti)+';\nexport const TERR='+JSON.stringify(terr).replaceAll('},{','},\n{')+';\nexport const COSTA='+JSON.stringify(dF(terra))+';\nexport const CONFINI='+JSON.stringify(zone.map(dF).join(''))+';\n');
+console.log(W,H,fs.statSync('docs/js/mappa-mondo.js').size,'byte');terr.forEach((t,i)=>console.log(i,t.n,'r',t.r,'->',t.v.map(j=>terr[j].n).join(', ')));
+const col=['#7fb069','#e6aa68','#c06c84','#6c8ead','#d6d06b','#9d79bc','#e07a5f','#81b29a'];
+fs.writeFileSync('prove/mondo.html',`<body style="margin:0;background:#12586b"><svg viewBox="0 0 ${W} ${H}" width="1400">${terr.map(t=>`<path d="${t.d}" fill="${col[t.z]}" stroke="#fff" stroke-width="1.2"/>`).join('')}<path d="${zone.map(dF).join('')}" fill="none" stroke="#10262c" stroke-width="3"/>${ponti.map(([a,b])=>`<path d="M${terr[a].x} ${terr[a].y}L${terr[b].x} ${terr[b].y}" stroke="#fff" stroke-dasharray="4 6" stroke-width="2"/>`).join('')}${terr.map(t=>`<circle cx="${t.x}" cy="${t.y}" r="16" fill="#fff"/><text x="${t.x}" y="${t.y+28}" font-size="12" text-anchor="middle">${t.n}</text>`).join('')}</svg>`);

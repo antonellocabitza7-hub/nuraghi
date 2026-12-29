@@ -1,5 +1,5 @@
 // Il telefono che gioca da solo. pensa(S,p) restituisce la prossima mossa.
-import {TERR,ZONE} from './mappa.js';
+import {TERR,ZONE} from './mappe.js';
 import {bersagli,raggiungibili,terreDi,diZona,inTregua} from './motore.js';
 function voglia(S,p,i){ // quanto fa gola il territorio i
  const o=S.g[p].ob,t=S.t[i];let v=1;if(o){if(o.k==='zone'&&o.z.includes(TERR[i].z))v+=4;if(o.L?.includes(i))v+=4;if(o.k==='torri'&&t.nur)v+=5}
